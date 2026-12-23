@@ -1,7 +1,7 @@
-
 import { useState } from 'react'
-import { supabase } from './supabase'
 import './Auth.css'
+
+const API_URL = 'http://localhost:5000/api/auth'
 
 function Signup({ onSwitchToLogin, onSignupSuccess }) {
   const [fullName, setFullName] = useState('')
@@ -9,113 +9,99 @@ function Signup({ onSwitchToLogin, onSignupSuccess }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
-  const handleSignup = async (e) => {
-    e.preventDefault()
-    setMessage('')
+  async function handleSubmit(event) {
+    event.preventDefault()
     setError('')
-
-    if (!fullName.trim() || !email.trim() || !password || !confirmPassword) {
-      setError('Please fill in all fields.')
-      return
-    }
+    setSuccess('')
 
     if (password.length < 8) {
-      setError('Password must be at least 8 characters long.')
+      setError('Password must contain at least 8 characters.')
       return
     }
-
     if (password !== confirmPassword) {
       setError('Passwords do not match.')
       return
     }
 
     setLoading(true)
+    try {
+      const response = await fetch(`${API_URL}/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          password
+        })
+      })
 
-const { data, error } = await supabase.auth.signUp({
-  email: email.trim(),
-  password,
-  options: {
-    emailRedirectTo: 'http://localhost:5173/',
-    data: {
-      full_name: fullName.trim()
-    }
-  }
-})
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data.message || data.error || 'Registration failed. Please try again.')
+      }
 
-    setLoading(false)
+      const token = data.token || data.data?.token
+      const user = data.user || data.data?.user
 
-    if (error) {
-      setError(error.message)
-      return
-    }
+      if (token && user) {
+        localStorage.setItem('token', token)
+        localStorage.setItem('user', JSON.stringify(user))
+      }
 
-    if (data.session) {
-      onSignupSuccess?.()
-    } else {
-      setMessage('Account created! Please check your email and verify your account before logging in.')
+      setSuccess(data.message || 'Account created successfully!')
+      setFullName('')
+      setEmail('')
+      setPassword('')
+      setConfirmPassword('')
+
+      window.setTimeout(() => onSignupSuccess?.(user || null), 700)
+    } catch (err) {
+      setError(err.message || 'Unable to connect to the server. Please try again.')
+    } finally {
+      setLoading(false)
     }
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-logo">🎓</div>
+    <main className="auth-page">
+      <section className="auth-card">
+        <div className="auth-brand">
+          <div className="auth-brand-icon">🎓</div>
+          <div><h2>StudyBuddy</h2><p>Learn · Revise · Remember</p></div>
+        </div>
+        <h3>Create your account</h3>
+        <p className="auth-subtitle">Build better study habits and keep all your learning in one place.</p>
 
-        <h1>Create Account</h1>
-        <p className="auth-subtitle">
-          Join StudyBuddy and make learning easier.
-        </p>
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        {success && <div className="auth-success" role="status">{success}</div>}
 
-        <form onSubmit={handleSignup}>
-          <label>Full Name</label>
-          <input
-            type="text"
-            placeholder="Enter your full name"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-          />
-
-          <label>Email Address</label>
-          <input
-            type="email"
-            placeholder="Enter your email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-
-          <label>Password</label>
-          <input
-            type="password"
-            placeholder="Minimum 8 characters"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
-          <label>Confirm Password</label>
-          <input
-            type="password"
-            placeholder="Confirm your password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-          />
-
-          {error && <p className="auth-error">{error}</p>}
-          {message && <p className="auth-success">{message}</p>}
-
-          <button type="submit" disabled={loading}>
-            {loading ? 'Creating Account...' : 'Create Account'}
-          </button>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          <div className="auth-field">
+            <label htmlFor="signup-name">Full name</label>
+            <input id="signup-name" type="text" autoComplete="name" placeholder="Your full name" value={fullName} onChange={e => setFullName(e.target.value)} required minLength={2} />
+          </div>
+          <div className="auth-field">
+            <label htmlFor="signup-email">Email address</label>
+            <input id="signup-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required />
+          </div>
+          <div className="auth-field">
+            <label htmlFor="signup-password">Password</label>
+            <input id="signup-password" type="password" autoComplete="new-password" placeholder="At least 8 characters" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} />
+          </div>
+          <div className="auth-field">
+            <label htmlFor="signup-confirm">Confirm password</label>
+            <input id="signup-confirm" type="password" autoComplete="new-password" placeholder="Re-enter your password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={8} />
+          </div>
+          <button className="auth-submit" type="submit" disabled={loading}>{loading ? 'Creating account...' : 'Create Account'}</button>
         </form>
 
-        <p className="auth-switch">
-          Already have an account?{' '}
-          <span onClick={onSwitchToLogin}>Login</span>
-        </p>
-      </div>
-    </div>
+        <p className="auth-switch">Already have an account? <button type="button" onClick={onSwitchToLogin}>Sign in</button></p>
+        <div className="auth-footer">Your learning journey starts here</div>
+      </section>
+    </main>
   )
 }
 

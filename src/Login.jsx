@@ -1,148 +1,76 @@
-
 import { useState } from 'react'
-import { supabase } from './supabase'
 import './Auth.css'
+
+const API_URL = 'http://localhost:5000/api/auth'
 
 function Login({ onSwitchToSignup, onLoginSuccess }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [resetLoading, setResetLoading] = useState(false)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
 
-  const handleLogin = async (e) => {
-    e.preventDefault()
+  async function handleSubmit(event) {
+    event.preventDefault()
     setError('')
-    setMessage('')
-
-    if (!email.trim() || !password) {
-      setError('Please enter your email and password.')
-      return
-    }
-
     setLoading(true)
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password
+      const response = await fetch(`${API_URL}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password })
       })
 
-      if (error) throw error
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data.message || data.error || 'Login failed. Please check your details.')
+      }
 
-      onLoginSuccess?.()
-    } catch (error) {
-      setError(error.message)
+      const token = data.token || data.data?.token
+      const user = data.user || data.data?.user
+
+      if (!token || !user) {
+        throw new Error('Server response is missing token or user information.')
+      }
+
+      localStorage.setItem('token', token)
+      localStorage.setItem('user', JSON.stringify(user))
+      onLoginSuccess?.(user)
+    } catch (err) {
+      setError(err.message || 'Unable to connect to the server. Please try again.')
     } finally {
       setLoading(false)
     }
   }
 
-  const handleForgotPassword = async () => {
-    setError('')
-    setMessage('')
-
-    if (!email.trim()) {
-      setError('Please enter your email address first.')
-      return
-    }
-
-    setResetLoading(true)
-
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
-        {
-          redirectTo: `${window.location.origin}/`
-        }
-      )
-
-      if (error) throw error
-
-      setMessage(
-        'Password reset email sent! Please check your Gmail inbox.'
-      )
-    } catch (error) {
-      setError(error.message)
-    } finally {
-      setResetLoading(false)
-    }
-  }
-
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-logo">🎓</div>
+    <main className="auth-page">
+      <section className="auth-card">
+        <div className="auth-brand">
+          <div className="auth-brand-icon">🎓</div>
+          <div><h2>StudyBuddy</h2><p>Learn · Revise · Remember</p></div>
+        </div>
+        <h3>Welcome back</h3>
+        <p className="auth-subtitle">Sign in to continue your learning journey.</p>
 
-        <h1>Welcome Back!</h1>
+        {error && <div className="auth-error" role="alert">{error}</div>}
 
-        <p className="auth-subtitle">
-          Login to continue your learning journey.
-        </p>
-
-        <form onSubmit={handleLogin}>
-          <label>Email Address</label>
-
-          <input
-            type="email"
-            placeholder="Enter your email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-
-          <label>Password</label>
-
-          <input
-            type="password"
-            placeholder="Enter your password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-
-          <div style={{ textAlign: 'right', margin: '10px 0 18px' }}>
-            <button
-              type="button"
-              onClick={handleForgotPassword}
-              disabled={resetLoading}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#6554d9',
-                cursor: 'pointer',
-                fontWeight: '600',
-                padding: 0
-              }}
-            >
-              {resetLoading ? 'Sending...' : 'Forgot Password?'}
-            </button>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          <div className="auth-field">
+            <label htmlFor="login-email">Email address</label>
+            <input id="login-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required />
           </div>
-
-          {error && (
-            <p className="auth-error">{error}</p>
-          )}
-
-          {message && (
-            <p style={{ color: 'green', margin: '12px 0' }}>
-              {message}
-            </p>
-          )}
-
-          <button type="submit" disabled={loading}>
-            {loading ? 'Logging in...' : 'Login'}
-          </button>
+          <div className="auth-field">
+            <label htmlFor="login-password">Password</label>
+            <input id="login-password" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} required />
+          </div>
+          <button className="auth-submit" type="submit" disabled={loading}>{loading ? 'Signing in...' : 'Sign In'}</button>
         </form>
 
-        <p className="auth-switch">
-          Don't have an account?{' '}
-          <span onClick={onSwitchToSignup}>
-            Create Account
-          </span>
-        </p>
-      </div>
-    </div>
+        <p className="auth-switch">Don't have an account? <button type="button" onClick={onSwitchToSignup}>Create account</button></p>
+        <div className="auth-footer">Secure student workspace · Study smarter every day</div>
+      </section>
+    </main>
   )
 }
 

@@ -1,6 +1,5 @@
 
 import { useEffect, useMemo, useState } from 'react'
-import { supabase } from './supabase'
 import Login from './Login'
 import Signup from './Signup'
 import './App.css'
@@ -11,6 +10,8 @@ import './Auth.css'
 // ==========================================
 
 const STORAGE_KEY = 'studybuddy-data-v2'
+const TOKEN_KEY = 'token'
+const USER_KEY = 'user'
 
 // ==========================================
 // INITIAL DECKS
@@ -375,55 +376,24 @@ function App() {
   // ----------------------------------------
 
   useEffect(() => {
-    let mounted = true
+    // Restore the MongoDB/Node.js JWT session saved by Login.jsx or Signup.jsx.
+    try {
+      const token = localStorage.getItem(TOKEN_KEY)
+      const savedUser = localStorage.getItem(USER_KEY)
 
-    const hashParams = new URLSearchParams(
-      window.location.hash.substring(1)
-    )
-
-    const queryParams = new URLSearchParams(
-      window.location.search
-    )
-
-    const recoveryFromUrl =
-      hashParams.get('type') === 'recovery' ||
-      queryParams.get('type') === 'recovery'
-
-    if (recoveryFromUrl) {
-      setIsPasswordRecovery(true)
-    }
-
-    const {
-      data: { subscription }
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setIsPasswordRecovery(true)
-        setNotice('')
+      if (token && savedUser) {
+        setUser(JSON.parse(savedUser))
+      } else {
+        localStorage.removeItem(TOKEN_KEY)
+        localStorage.removeItem(USER_KEY)
       }
-
-      setUser(session?.user ?? null)
+    } catch (error) {
+      console.error('Session restore error:', error)
+      localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem(USER_KEY)
+      setUser(null)
+    } finally {
       setAuthLoading(false)
-    })
-
-    async function checkSession() {
-      const { data: sessionData, error } =
-        await supabase.auth.getSession()
-
-      if (!mounted) return
-
-      if (error) {
-        console.error('Session error:', error)
-      }
-
-      setUser(sessionData?.session?.user ?? null)
-      setAuthLoading(false)
-    }
-
-    checkSession()
-
-    return () => {
-      mounted = false
-      subscription.unsubscribe()
     }
   }, [])
 
@@ -584,27 +554,14 @@ function App() {
   }
 
   // ==========================================
-  // LOAD SHARED DECKS FROM SUPABASE
+  // LOAD SHARED DECKS
   // ==========================================
 
   async function loadSharedDecks() {
+    // Shared-decks endpoints have not been added to the Node.js backend yet.
     setLoadingShared(true)
-
-    try {
-      const { data: result, error } = await supabase
-        .from('shared_decks')
-        .select('*')
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-
-      setSharedDecks(result || [])
-    } catch (error) {
-      console.error('Shared decks error:', error)
-      setNotice(`Could not load shared decks: ${error.message}`)
-    } finally {
-      setLoadingShared(false)
-    }
+    setSharedDecks([])
+    setLoadingShared(false)
   }
 
   // ==========================================
@@ -617,28 +574,7 @@ function App() {
       return
     }
 
-    setSharingDeckId(deck.id)
-
-    try {
-      const { error } = await supabase
-        .from('shared_decks')
-        .insert({
-          title: deck.title,
-          subject: deck.subject,
-          icon: deck.icon || '📘',
-          cards: deck.cards
-        })
-
-      if (error) throw error
-
-      setNotice(`"${deck.title}" shared successfully! 🎉`)
-      await loadSharedDecks()
-    } catch (error) {
-      console.error('Sharing error:', error)
-      setNotice(`Sharing failed: ${error.message}`)
-    } finally {
-      setSharingDeckId(null)
-    }
+    setNotice('Shared-decks API is not connected to the Node.js backend yet. Your deck is saved locally.')
   }
 
   // ==========================================
@@ -1182,73 +1118,24 @@ function App() {
     event.preventDefault()
 
     const question = aiInput.trim()
-
     if (!question || aiLoading) return
 
     setAiMessages((previous) => [
       ...previous,
-      {
-        role: 'user',
-        content: question
-      }
+      { role: 'user', content: question }
     ])
-
     setAiInput('')
     setAiLoading(true)
 
-    try {
-      const { data: result, error } =
-        await supabase.functions.invoke(
-          'studybuddy-ai',
-          {
-            body: {
-              message: question,
-              decks: data.decks
-            }
-          }
-        )
-
-      if (error) throw error
-
-      const reply =
-        result?.reply ||
-        result?.message ||
-        'I could not generate a response. Please try again.'
-
-      setAiMessages((previous) => [
-        ...previous,
-        {
-          role: 'assistant',
-          content: reply
-        }
-      ])
-    } catch (error) {
-      console.error('AI Agent error:', error)
-
-      let errorDetails = error?.message || 'Unknown error'
-
-      if (error?.context) {
-        try {
-          const serverMessage = await error.context.clone().text()
-
-          if (serverMessage) {
-            errorDetails += ' | Server: ' + serverMessage
-          }
-        } catch (readError) {
-          console.error('Could not read server error:', readError)
-        }
+    // The AI chat endpoint is not part of the current Node.js backend yet.
+    setAiMessages((previous) => [
+      ...previous,
+      {
+        role: 'assistant',
+        content: 'The AI service is not connected to the Node.js backend yet. Your StudyBuddy decks and flashcards are working normally.'
       }
-
-      setAiMessages((previous) => [
-        ...previous,
-        {
-          role: 'assistant',
-          content: 'AI Connection Error: ' + errorDetails
-        }
-      ])
-    } finally {
-      setAiLoading(false)
-    }
+    ])
+    setAiLoading(false)
   }
 
   // ==========================================
@@ -1257,40 +1144,8 @@ function App() {
 
   async function updateRecoveredPassword(event) {
     event.preventDefault()
-
-    if (newPassword.length < 8) {
-      setNotice('Password must be at least 8 characters.')
-      return
-    }
-
-    if (newPassword !== confirmNewPassword) {
-      setNotice('Passwords do not match.')
-      return
-    }
-
-    setPasswordSaving(true)
-    setNotice('')
-
-    try {
-      const { error } = await supabase.auth.updateUser({
-        password: newPassword
-      })
-
-      if (error) throw error
-
-      setNewPassword('')
-      setConfirmNewPassword('')
-      setIsPasswordRecovery(false)
-
-      setNotice(
-        'Password updated successfully! You can now use your new password.'
-      )
-    } catch (error) {
-      console.error('Password update error:', error)
-      setNotice('Password update failed: ' + error.message)
-    } finally {
-      setPasswordSaving(false)
-    }
+    setNotice('Password recovery is not connected to the Node.js backend yet. Please sign in using your current password.')
+    setPasswordSaving(false)
   }
 
   // ==========================================
@@ -1371,12 +1226,36 @@ function App() {
     return authMode === 'signup' ? (
       <Signup
         onSwitchToLogin={() => setAuthMode('login')}
-        onSignupSuccess={() => setAuthMode('login')}
+        onSignupSuccess={(registeredUser) => {
+          let account = registeredUser
+          if (!account) {
+            try {
+              account = JSON.parse(localStorage.getItem(USER_KEY) || 'null')
+            } catch {
+              account = null
+            }
+          }
+          if (account && localStorage.getItem(TOKEN_KEY)) {
+            setUser(account)
+          } else {
+            setAuthMode('login')
+          }
+        }}
       />
     ) : (
       <Login
         onSwitchToSignup={() => setAuthMode('signup')}
-        onLoginSuccess={() => {}}
+        onLoginSuccess={(loggedInUser) => {
+          let account = loggedInUser
+          if (!account) {
+            try {
+              account = JSON.parse(localStorage.getItem(USER_KEY) || 'null')
+            } catch {
+              account = null
+            }
+          }
+          if (account) setUser(account)
+        }}
       />
     )
   }
@@ -1459,9 +1338,12 @@ function App() {
 
               <button
                 type="button"
-                onClick={async () => {
-                  const { error } = await supabase.auth.signOut()
-                  if (error) setNotice('Logout failed: ' + error.message)
+                onClick={() => {
+                  localStorage.removeItem(TOKEN_KEY)
+                  localStorage.removeItem(USER_KEY)
+                  setUser(null)
+                  setAuthMode('login')
+                  setNotice('You have been logged out successfully.')
                 }}
               >
                 Logout
@@ -1482,7 +1364,7 @@ function App() {
         <section className="welcome-banner">
           <div className="welcome-text">
             <span className="welcome-tag">✨ YOUR LEARNING SPACE</span>
-            <h1>Welcome back, Student! 👋</h1>
+            <h1>Welcome back, {user?.fullName || user?.name || user?.email?.split("@")[0] || "Student"}! 👋</h1>
             <p>Keep learning, achieve more and build your future.</p>
 
             <button
@@ -1497,14 +1379,19 @@ function App() {
             </button>
           </div>
 
-          <div className="welcome-art">
+          <div className="welcome-art" aria-label="StudyBuddy learning illustration">
+            <div className="welcome-orbit welcome-orbit-one" />
+            <div className="welcome-orbit welcome-orbit-two" />
             <div className="art-circle">📚</div>
-            <span className="floating-icon star">⭐</span>
+            <span className="floating-icon star">✦</span>
             <span className="floating-icon bulb">💡</span>
-            <span className="floating-icon pencil">✏️</span>
-            <div className="welcome-slogan">
-              Dream Big<br />Study Smart!
+            <span className="floating-icon pencil">✎</span>
+            <div className="welcome-quote-card">
+              <span className="quote-mark">“</span>
+              <span>Small steps every day<br /><strong>lead to big results.</strong></span>
             </div>
+            <div className="welcome-target">🎯</div>
+            <div className="welcome-slogan">LEARN • GROW • ACHIEVE</div>
           </div>
         </section>
 
@@ -1823,7 +1710,7 @@ function App() {
                   <div className="deck-management-actions">
   <button
     className="management-btn"
-    onClick={() => startEditingDeck(deck)}
+    onClick={() => startEditDeck(deck)}
   >
     ✏️ Edit Deck
   </button>
@@ -2174,7 +2061,7 @@ function App() {
             <h3>Data Storage</h3>
             <p>
               Your personal decks and progress are saved in this browser.
-              Shared decks are stored in Supabase.
+              Shared decks will be available after the MongoDB shared-decks API is added.
             </p>
 
             <button
